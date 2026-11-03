@@ -180,11 +180,16 @@ int main(int argc, char* argv[]) {
         len = snprintf(buffer, sizeof(buffer),
                        "User...\tPID: %d\tPPID: %d\n"
                        "SysClockSecs: %d\t SysClockNano: %03d,%03d,%03d\n"
-                       "TermTimeSecs: %d\t TermTimeNano: %03d,%03d,%03d\n"
-                       "--Requesting Resource\n\n",
+                       "TermTimeSecs: %d\t TermTimeNano: %03d,%03d,%03d\n",
                        getpid(), getppid(), *sec, *nano / 1000000, *nano / 1000 % 1000, *nano % 1000,
                        terminationSecs, terminationNano / 1000000, terminationNano / 1000 % 1000,
                        terminationNano % 1000);
+        if (randomResource < 0)
+            len += snprintf(buffer + len, sizeof(buffer) - len,
+                "--Releasing Resource %d\n\n", -randomResource);
+        else
+            len += snprintf(buffer + len, sizeof(buffer) - len,
+                "--Requesting Resource %d\n\n", randomResource);
         write(STDOUT_FILENO, buffer, len);
     }
 
