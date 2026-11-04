@@ -32,6 +32,7 @@ void printQueues();
 void blockProcess(int, int, int);
 int unblockProcess();
 void printResources();
+void deadlockDetectionAlgorithm();
 
 
 /*
@@ -90,7 +91,8 @@ int main(int argc, char* argv[]) {
      */
     signal(SIGALRM, handler);
     signal(SIGINT, handler);
-    alarm(5);
+    alarm(3);
+
 
     /*
      *  Parse the command line arguments (-h -n -s -t -i)
@@ -235,17 +237,23 @@ int main(int argc, char* argv[]) {
     /*
      *  Continue to loop until until theres no more users to launch and all users have expired
      */
-    //Calculate next time to print process table
-    double printProcessTable = *sec + *nano + 0.5;
+    int printProcessTableS = *sec;           //Hold seconds of when to print process table
+    int printProcessTableN = *nano + 500e6;  //Hold nanoseconds of when to print process table
+    int deadlockDetection = 1;      //Hold the next time run deadlock detection
+    int id = 0;     //Hold the process id of next user to send message to
+    int index = 0;  //Hold the process table index of a PID
 
-    int id = 0; //Hold the process id of next user to send message to
-    int index = 0;
+    //Normalize clock when nanoseconds reaches/exceeds 1,000,000,000
+    if (printProcessTableN >= 1e9) {
+        printProcessTableN -= 1e9;
+        printProcessTableS++;
+    }
+
 
     while (total < proc || count > 0) {
         //Determine if a new user should be launched abiding by the rules
         if (count < simul && total < proc && *sec + *nano >= nextLaunchTime) {
             launchUser(lifeTime, *sec, *nano);
-            incrementClock(*sec, *nano);
             printTable(getpid(), *sec, *nano);
             count++;
             total++;
@@ -259,12 +267,17 @@ int main(int argc, char* argv[]) {
         unblockProcess();
 
 
+        //Increment the clock
+        incrementClock(*sec, *nano);
+
+
         //Check if there is a process ready to run
         if (!q0.empty()) {
             id = q0.front();
             q0.pop_front();
         }
-        //Probably run the deadlock detection algorithm here
+        else
+            deadlockDetectionAlgorithm();
 
 
         //There exists a process ready to run
@@ -274,10 +287,8 @@ int main(int argc, char* argv[]) {
             if (logLines < 10000) {
                 fprintf(outputFile, "OSS: Dispatching process %d at time %d:%d\n", id, *sec,
                         *nano);
-                fprintf(outputFile, "OSS: OSS spent %dns dispatching process %d\n", CLOCKINCREMENT, id);
-                logLines += 2;
+                logLines++;
             }
-            incrementClock(*sec, *nano);
             if (msgsnd(msqid, &sndbuf, sizeof(msgbuffer) - sizeof(long), 0) == -1) {
                 printf("OSS failed to send message to user %d!\n", id);
                 signal(SIGTERM, handler);
@@ -295,7 +306,6 @@ int main(int argc, char* argv[]) {
             //OSS determines what the user sent back
             if (rcvbuf.intData == 0) {
                 //User is going to terminate
-                incrementClock(*sec, *nano);
 
                 if (logLines < 10000) {
                     fprintf(outputFile, "OSS: User %d is planning to terminate\n", id);
@@ -310,7 +320,6 @@ int main(int argc, char* argv[]) {
             }
             else if (rcvbuf.intData > 0) {
                 //User is requesting a resource
-                incrementClock(*sec, *nano);
 
                 if (logLines < 10000) {
                     fprintf(outputFile, "OSS: User %d is requesting resource %d\n", id, rcvbuf.intData);
@@ -340,7 +349,6 @@ int main(int argc, char* argv[]) {
             }
             else {
                 //User is releasing a resource
-                incrementClock(*sec, *nano);
 
                 if (logLines < 10000) {
                     fprintf(outputFile, "OSS: User %d is releasing resource %d\n", id, -rcvbuf.intData);
@@ -368,12 +376,33 @@ int main(int argc, char* argv[]) {
         }
 
 
-        //Output process table every half second of simulated time
-        if (printProcessTable >= *sec + *nano) {
+        //Increment the clock
+        incrementClock(*sec, *nano);
+
+
+        //Output process table, queues, and resources every half second of simulated time
+        if (*sec >= printProcessTableS && *nano >= printProcessTableN) {
             printTable(getpid(), *sec, *nano);
+            printQueues();
+            printResources();
 
             //Update next time interval
-            printProcessTable = *sec + *nano + 0.5;
+            printProcessTableN += 500e6;
+
+            //Normalize clock when nanoseconds reaches/exceeds 1,000,000,000
+            if (printProcessTableN >= 1e9) {
+                printProcessTableN -= 1e9;
+                printProcessTableS++;
+            }
+        }
+
+
+        //Run deadlock detection every second of simulated time
+        if (*sec >= deadlockDetection) {
+            deadlockDetectionAlgorithm();
+
+            //Update next time interval
+            deadlockDetection++;
         }
     }
 
@@ -401,6 +430,7 @@ int main(int argc, char* argv[]) {
     fprintf(outputFile, "\nOSS Terminating... \tPID: %d\tPPID: %d\n", getpid(), getppid());
     printf("\nOSS Terminating... \tPID: %d\tPPID: %d\n", getpid(), getppid());
     printf("%d user(s) were launched and terminated\n", total);
+
 
     /*
      *  End of program
@@ -432,18 +462,27 @@ void printTable(int pid, int s, int ns) {
     logLines++;
 
     len += snprintf(buffer + len, sizeof(buffer) - len, "-----Process Table-----\n"
-                    "%-1s  %-4s  %-8s %-12s %-12s   %-18s   %-13s  %s %s %s\n",
-                    "#", "Used", "PID", "StartS(est)", "StartN(est)", "ServiceTimeS(est)",
-                    "ServiceTimeN(est)", "EventWaitS(est)", "EventWaitN(est)", "Blocked");
+                    "%1s    %-5s    %-11s    %-12s    %-15s    %-15s    %-15s    %-7s    %-7s\n",
+                    "#", "PID", "StartS(est)", "StartN(est)", "EventWaitS(est)",
+                    "EventWaitN(est)", "Resources Held", "Blocked", "Request");
     logLines++;
 
     for (int i = 0; i < 20; i++) {
         if (processTable[i].occupied) {
             len += snprintf(buffer + len, sizeof(buffer) - len,
-                            "%-1d  %-4d  %-8d %-12d %-12d   %-18d   %-18d %d\n",
-                            i, processTable[i].occupied, processTable[i].pid, processTable[i].startSeconds,
-                            processTable[i].startNano, processTable[i].eventWaitSec,
-                            processTable[i].eventWaitNano, processTable[i].blocked);
+                            "%1d    %-5d    %-11d    %-12d    %-15d    %-15d    ",
+                            i, processTable[i].pid, processTable[i].startSeconds, processTable[i].startNano,
+                            processTable[i].eventWaitSec, processTable[i].eventWaitNano);
+
+            for (int j : processTable[i].resourcesAllocated) {
+                len += snprintf(buffer + len, sizeof(buffer) - len,
+                    "%d  ", j);
+            }
+
+            len += snprintf(buffer + len, sizeof(buffer) - len,
+                "    %-7d    %-7d\n",
+                processTable[i].blocked, processTable[i].requestedResource);
+
             logLines++;
         }
     }
@@ -526,7 +565,6 @@ int* createSharedMemory() {
 
 /*
  *  Function to increment the clock
- *  Adjust the incrementation value in this function
  */
 double incrementClock(int& seconds, int& nanoseconds) {
     nanoseconds += CLOCKINCREMENT;
@@ -720,19 +758,19 @@ void printResources() {
     //Print the resources available to user processes
     fprintf(outputFile, "\n---Total resources available---\n\t\t");
     for (int i = 1; i <= 5; i++)
-        fprintf(outputFile, "R%d:\t", i);
+        fprintf(outputFile, " R%d ", i);
 
     fprintf(outputFile, "\n\t\t");
 
     for (auto& i : RESOURCES)
-        fprintf(outputFile, " %d\t", i);
+        fprintf(outputFile, "  %d\t", i);
 
     fprintf(outputFile, "\n");
 
     //Print the resources each of the user processes hold
     fprintf(outputFile, "\n---Total resources allocated---\n\t\t");
     for (int i = 1; i <= 5; i++)
-        len += snprintf(buffer + len, sizeof(buffer) - len,"R%d\t", i);
+        len += snprintf(buffer + len, sizeof(buffer) - len," R%d\t", i);
     len += snprintf(buffer + len, sizeof(buffer) - len, "\n");
     logLines++;
 
@@ -750,4 +788,12 @@ void printResources() {
     len += snprintf(buffer + len, sizeof(buffer) - len, "\n");
     if (logLines < 10000)
         fprintf(outputFile, "%s", buffer);
+}
+
+
+/*
+ * Function to run the deadlock detection algorithm
+ */
+void deadlockDetectionAlgorithm() {
+    printf("Running the deadlock detection algorithm\n");
 }

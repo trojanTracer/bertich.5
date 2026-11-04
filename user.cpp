@@ -136,8 +136,8 @@ int main(int argc, char* argv[]) {
         }
 
 
-        //Print user resources held
-        printResources();
+        //Debugging function to print user resources held
+        // printResources();
 
 
         //Determine if OSS told user to terminate
@@ -155,16 +155,10 @@ int main(int argc, char* argv[]) {
         //Determine request or release resource and pick a random resource
         randomOption = option(gen);
         randomResource = resource(gen);
-
-        //Debugging statement
-        printf("Random Resource: %d\t Random Option: %d\n", randomResource, randomOption);
-
+        
         if (randomOption <= REQUEST) {
             //Check if user already holds the maximum of selected resource
             if (resources[randomResource - 1] == 2) {
-                //Debugging statement
-                cout << "Requesting another random resource" << endl;
-
                 if (getNewRandomResource(randomResource) == -1)
                     randomResource *= -1;   //Change to release resource
                 else
@@ -176,9 +170,6 @@ int main(int argc, char* argv[]) {
                 randomResource *= -1;
             }
         }
-
-        //Debugging statement
-        cout << "Actual random resource " << randomResource << "\n";
 
         //Update user held resources
         if (randomResource > 0)
