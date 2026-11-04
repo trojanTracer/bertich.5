@@ -23,16 +23,16 @@ using namespace std;
 void help();
 int* createSharedMemory();
 double incrementClock(int&, int&);
-void deleteEntry(int, int&);
+void deleteEntry(int);
 void launchUser(double, int, int);
 void fillTable(pid_t, int, int);
 void printTable(int, int, int);
 void handler(int);
 void printQueues();
-void blockProcess(int, int, int);
+void blockProcess(int, int, int, int);
 int unblockProcess();
 void printResources();
-void deadlockDetectionAlgorithm();
+void handleDeadlock(int);
 
 
 /*
@@ -51,6 +51,9 @@ struct PCB {
 };
 
 
+void deadlockDetectionAlgorithm(int [], PCB[]);
+
+
 /*
  * Define a message buffer for OSS
  */
@@ -65,6 +68,8 @@ typedef struct msgbuffer {
 /*
  *  Global Variables
  */
+msgbuffer sndbuf;
+msgbuffer rcvbuf;
 PCB processTable[20];    //Creates an array of process tables
 int shm_id = -1;         //Shared memory id
 int* CLOCK = nullptr;    //System clock pointer
@@ -75,6 +80,7 @@ deque<int> q0;           //Queue to hold the PID
 int blocked[20];         //Array of blocked queue processes. Holds the PID
 int logLines = 0;        //Hold the number of log lines
 int RESOURCES[5] = {2, 2, 2, 2, 2};
+int runningProcesses = 0;           //Current number of processes running
 
 //Change the normal clock increment value here!!
 int const CLOCKINCREMENT = 10e6; //10,000,000 nanoseconds
@@ -91,7 +97,7 @@ int main(int argc, char* argv[]) {
      */
     signal(SIGALRM, handler);
     signal(SIGINT, handler);
-    alarm(3);
+    alarm(1);
 
 
     /*
@@ -181,8 +187,6 @@ int main(int argc, char* argv[]) {
     /*
      * Set-up the message queue for OSS
      */
-    msgbuffer sndbuf;
-    msgbuffer rcvbuf;
     key_t key;
     system("touch msgq.txt");
 
@@ -203,21 +207,20 @@ int main(int argc, char* argv[]) {
     /*
      *  Initially launch the limit number of processes
      */
-    int count = 0; //Current number of processes running
     int total = 0; //Total number of processes that have launched
 
     //Launch the first user and fill PCB
     launchUser(lifeTime, *sec, *nano);
     incrementClock(*sec, *nano);
     printTable(getpid(), *sec, *nano);
-    count++;
+    runningProcesses++;
     total++;
 
     //Determine the next launch time
     double nextLaunchTime = iter;
 
     //Continue launching until simul is reached abiding by the specified interval period
-    while (count < simul && total < proc) {
+    while (runningProcesses < simul && total < proc) {
         incrementClock(*sec, *nano);
         fprintf(outputFile, "OSS: OSS spent %dns waiting to launch next process\n", CLOCKINCREMENT);
 
@@ -225,7 +228,7 @@ int main(int argc, char* argv[]) {
             launchUser(lifeTime, *sec, *nano);
             incrementClock(*sec, *nano);
             printTable(getpid(), *sec, *nano);
-            count++;
+            runningProcesses++;
             total++;
 
             //Update next launch window
@@ -250,12 +253,12 @@ int main(int argc, char* argv[]) {
     }
 
 
-    while (total < proc || count > 0) {
+    while (total < proc || runningProcesses > 0) {
         //Determine if a new user should be launched abiding by the rules
-        if (count < simul && total < proc && *sec + *nano >= nextLaunchTime) {
+        if (runningProcesses < simul && total < proc && *sec + *nano >= nextLaunchTime) {
             launchUser(lifeTime, *sec, *nano);
             printTable(getpid(), *sec, *nano);
-            count++;
+            runningProcesses++;
             total++;
 
             //Update next launch window
@@ -277,7 +280,7 @@ int main(int argc, char* argv[]) {
             q0.pop_front();
         }
         else
-            deadlockDetectionAlgorithm();
+            deadlockDetectionAlgorithm(RESOURCES, processTable);
 
 
         //There exists a process ready to run
@@ -314,7 +317,7 @@ int main(int argc, char* argv[]) {
                 printf("User %d is planning to terminate\n", id);
 
                 wait(nullptr);
-                deleteEntry(id, count);
+                deleteEntry(id);
 
                 printQueues();
             }
@@ -327,8 +330,8 @@ int main(int argc, char* argv[]) {
                 }
 
                 if (RESOURCES[rcvbuf.intData - 1] == 0) {
-                    blockProcess(id, *sec, *nano);
                     fprintf(outputFile, "OSS: Resource %d not available... Blocking process %d\n", rcvbuf.intData, id);
+                    blockProcess(id, *sec, *nano, rcvbuf.intData);
                 } else {
                     fprintf(outputFile, "OSS: User %d is being granted resource %d\n", id, rcvbuf.intData);
 
@@ -398,12 +401,12 @@ int main(int argc, char* argv[]) {
 
 
         //Run deadlock detection every second of simulated time
-        if (*sec >= deadlockDetection) {
-            deadlockDetectionAlgorithm();
-
-            //Update next time interval
-            deadlockDetection++;
-        }
+        // if (*sec >= deadlockDetection) {
+        //     deadlockDetectionAlgorithm();
+        //
+        //     //Update next time interval
+        //     deadlockDetection++;
+        // }
     }
 
 
@@ -582,7 +585,7 @@ double incrementClock(int& seconds, int& nanoseconds) {
 /*
  *  Function to delete an entry in the process table
  */
-void deleteEntry(int id, int& count) {
+void deleteEntry(int id) {
     int index = 0;
 
     //Find the index of the PID entry in the process table
@@ -599,14 +602,16 @@ void deleteEntry(int id, int& count) {
     processTable[index].blocked = false;
     processTable[index].requestedResource = 0;
 
-    //Unallocate the resources and give them back to OSS
+    //Un-allocate the resources and give them back to OSS
     for (int j = 0; j < 5; j++)
         RESOURCES[j] += processTable[index].resourcesAllocated[j];
 
     for (int & i : processTable[index].resourcesAllocated)
         i = 0;
 
-    count--;
+    printResources();
+
+    runningProcesses--;
 }
 
 
@@ -703,7 +708,7 @@ void printQueues() {
 /*
  *  Function to update process table for a blocked process
  */
-void blockProcess(int id, int s, int n) {
+void blockProcess(int id, int s, int n, int r) {
     int index = 0;
 
     //Find the index of the PID entry in the process table
@@ -713,13 +718,13 @@ void blockProcess(int id, int s, int n) {
     processTable[index].blocked = true;
     processTable[index].eventWaitSec = s;
     processTable[index].eventWaitNano = n;
+    processTable[index].requestedResource = r;
 
     //Put blocked process into the blocked "queue"
     blocked[index] = id;
 
-    printf("%d:%d\n", processTable[index].eventWaitSec, processTable[index].eventWaitNano);
-
     printQueues();
+    fprintf(outputFile, "\n");
 }
 
 
@@ -729,6 +734,8 @@ void blockProcess(int id, int s, int n) {
  */
 int unblockProcess() {
     int flag = 0;
+
+    fprintf(outputFile, "OSS: Attempting to unblock processes\n");
 
     //Check if any blocked process can be unblocked by seeing if the requested resource is available
     for (auto & i : processTable) {
@@ -740,9 +747,17 @@ int unblockProcess() {
                 i.blocked = false;
                 i.resourcesAllocated[i.requestedResource - 1]++;
                 i.requestedResource = 0;
+
+                //remove blocked process from the blocked "queue" and add to q0
+                int index = 0;
+                while (processTable[index].pid != i.pid)
+                    index++;
+                blocked[index] = 0;
+                q0.push_back(i.pid);
             }
         }
     }
+
 
     return flag;
 }
@@ -794,6 +809,61 @@ void printResources() {
 /*
  * Function to run the deadlock detection algorithm
  */
-void deadlockDetectionAlgorithm() {
+void deadlockDetectionAlgorithm(int r[], PCB p[]) {
     printf("Running the deadlock detection algorithm\n");
+
+
+    for (int k = 0; k < 20; k++) {
+        //First assume non-blocked processes finish and release all their resources
+        for (auto & i : processTable) {
+            if (!i.blocked) {
+                for (int j = 0; j < 5; j++) {
+                    r[j] += i.resourcesAllocated[j];
+                }
+            }
+        }
+
+        //Second see if any blocked process can be un-blocked now
+        for (int i = 0; i < 20; i++) {
+            if (p[i].blocked) {
+                if (r[p[i].requestedResource - 1] != 0) {
+                    r[p[i].requestedResource - 1]--;
+                    p[i].blocked = false;
+                }
+            }
+        }
+
+        //Third check if any processes remain blocked
+        if (p[k].blocked) {
+            handleDeadlock(p[k].pid);
+        }
+    }
+}
+
+
+/*
+ * Function to handle a deadlock
+ */
+void handleDeadlock(int id) {
+    //Tell process to terminate
+    sndbuf.mtype = id;
+    sndbuf.intData = -1;
+
+    fprintf(outputFile,"OSS has detected a deadlock... Telling %d to terminate\n", id);
+
+    if (msgsnd(msqid, &sndbuf, sizeof(msgbuffer) - sizeof(long), 0) == -1) {
+        printf("OSS failed to send message to user %d!\n", id);
+        signal(SIGTERM, handler);
+    }
+
+    //remove blocked process from the blocked "queue"
+    int index = 0;
+    while (processTable[index].pid != id)
+        index++;
+    blocked[index] = 0;
+
+    deleteEntry(id);
+
+    printQueues();
+    printResources();
 }
