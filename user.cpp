@@ -21,6 +21,7 @@ using namespace std;
 int* attachSharedMemory();
 void determineEndingTime(int&, int&);
 int getNewRandomResource(int);
+void printResources();
 
 
 /*
@@ -135,6 +136,10 @@ int main(int argc, char* argv[]) {
         }
 
 
+        //Print user resources held
+        printResources();
+
+
         //Determine if OSS told user to terminate
         if (rcvbuf.intData == -1)
             break;
@@ -151,10 +156,15 @@ int main(int argc, char* argv[]) {
         randomOption = option(gen);
         randomResource = resource(gen);
 
+        //Debugging statement
+        printf("Random Resource: %d\t Random Option: %d\n", randomResource, randomOption);
 
         if (randomOption <= REQUEST) {
             //Check if user already holds the maximum of selected resource
-            if (resources[randomResource - 1] == 5) {
+            if (resources[randomResource - 1] == 2) {
+                //Debugging statement
+                cout << "Requesting another random resource" << endl;
+
                 if (getNewRandomResource(randomResource) == -1)
                     randomResource *= -1;   //Change to release resource
                 else
@@ -167,6 +177,14 @@ int main(int argc, char* argv[]) {
             }
         }
 
+        //Debugging statement
+        cout << "Actual random resource " << randomResource << "\n";
+
+        //Update user held resources
+        if (randomResource > 0)
+            resources[abs(randomResource) - 1]++;
+        else
+            resources[abs(randomResource) - 1]--;
 
         //Send message to back to OSS to either request or release a resource
         sndbuf.intData = randomResource;
@@ -282,7 +300,7 @@ void determineEndingTime(int& s, int& ns) {
  */
 int getNewRandomResource(int r) {
     for (int i = 0; i < 5; i++) {
-        if (resources[r - 1] == 5) {
+        if (resources[r - 1] == 2) {
             if (r == 5)
                 r = 1;
             else
@@ -292,4 +310,21 @@ int getNewRandomResource(int r) {
     }
 
     return -1;
+}
+
+
+/*
+ * Debugging function to print the allocated resources
+ */
+void printResources() {
+    //Print the resources allocated to the user process
+    for (int i = 1; i <= 5; i++)
+        printf("R%d:\t", i);
+
+    printf("\n");
+
+    for (auto& i : resources)
+        printf( " %d\t", i);
+
+    printf("\n");
 }

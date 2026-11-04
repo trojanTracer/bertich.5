@@ -31,7 +31,6 @@ void handler(int);
 void printQueues();
 void blockProcess(int, int, int);
 int unblockProcess();
-void printWait(int&, bool&);
 void printResources();
 
 
@@ -74,7 +73,7 @@ FILE* outputFile;        //Pointer to the log file
 deque<int> q0;           //Queue to hold the PID
 int blocked[20];         //Array of blocked queue processes. Holds the PID
 int logLines = 0;        //Hold the number of log lines
-int RESOURCES[5] = {5, 5, 5, 5, 5};
+int RESOURCES[5] = {2, 2, 2, 2, 2};
 
 //Change the normal clock increment value here!!
 int const CLOCKINCREMENT = 10e6; //10,000,000 nanoseconds
@@ -266,13 +265,8 @@ int main(int argc, char* argv[]) {
         if (!q0.empty()) {
             id = q0.front();
             q0.pop_front();
-            if (waitFlag)
-                printWait(waitTime, waitFlag);
-        } else {
-            waitFlag = true;
-            waitTime += CLOCKINCREMENT;
-            incrementClock(*sec, *nano);
         }
+        //Probably run the deadlock detection algorithm here
 
 
         //There exists a process ready to run
@@ -297,7 +291,7 @@ int main(int argc, char* argv[]) {
                 printf("OSS failed to receive message from user %d!\n", id);
                 signal(SIGTERM, handler);
             }
-            printf("OSS received a message from user %d\n", id);
+            printf("OSS received %d as a message from user %d\n\n", rcvbuf.intData, id);
 
 
             //OSS determines what the user sent back
@@ -332,7 +326,11 @@ int main(int argc, char* argv[]) {
                     RESOURCES[rcvbuf.intData - 1]--;
                     fprintf(outputFile, "OSS: User %d is being granted resource %d\n", id, rcvbuf.intData);
                     printResources();
+
+                    //Place user back into queue
+                    q0.push_back(id);
                 }
+
             }
             else {
                 //User is releasing a resource
@@ -343,7 +341,10 @@ int main(int argc, char* argv[]) {
                     logLines++;
                 }
 
-                RESOURCES[rcvbuf.intData - 1]++;
+                RESOURCES[abs(rcvbuf.intData) - 1]++;
+
+                //Place user back into queue
+                q0.push_back(id);
             }
 
 
@@ -695,21 +696,6 @@ int unblockProcess() {
 
 
 /*
- *  Function to print the total time OSS spent waiting to dispatch a process
- */
-void printWait(int& time, bool& flag) {
-    if (logLines < 10000) {
-        fprintf(outputFile, "OSS: OSS spent a total of %dns waiting to dispatch a process\n", time);
-        logLines++;
-    }
-
-    //Unset flag and time
-    time = 0;
-    flag = false;
-}
-
-
-/*
  * Function to print the available resources and the allocated resources
  */
 void printResources() {
@@ -726,6 +712,6 @@ void printResources() {
     fprintf(outputFile, "\n");
 
     //Print the resources each of the user processes hold
-    fprintf(outputFile, "\nTotal resources allocated:\n");
+    fprintf(outputFile, "\nTotal resources allocated:\n\n");
 
 }
