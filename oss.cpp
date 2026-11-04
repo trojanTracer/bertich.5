@@ -239,9 +239,7 @@ int main(int argc, char* argv[]) {
     double printProcessTable = *sec + *nano + 0.5;
 
     int id = 0; //Hold the process id of next user to send message to
-    bool waitFlag = false;
-    int waitTime = 0;
-    int resource = -1;
+    int index = 0;
 
     while (total < proc || count > 0) {
         //Determine if a new user should be launched abiding by the rules
@@ -323,12 +321,20 @@ int main(int argc, char* argv[]) {
                     blockProcess(id, *sec, *nano);
                     fprintf(outputFile, "OSS: Resource %d not available... Blocking process %d\n", rcvbuf.intData, id);
                 } else {
-                    RESOURCES[rcvbuf.intData - 1]--;
                     fprintf(outputFile, "OSS: User %d is being granted resource %d\n", id, rcvbuf.intData);
-                    printResources();
+
+                    //Update global resources
+                    RESOURCES[abs(rcvbuf.intData) - 1]--;
+
+                    //Update PCB resources
+                    while (processTable[index].pid != id)
+                        index++;
+                    processTable[index].resourcesAllocated[abs(rcvbuf.intData) - 1]++;
 
                     //Place user back into queue
                     q0.push_back(id);
+
+                    printResources();
                 }
 
             }
@@ -341,15 +347,24 @@ int main(int argc, char* argv[]) {
                     logLines++;
                 }
 
+                //Update global resources
                 RESOURCES[abs(rcvbuf.intData) - 1]++;
+
+                //Update PCB resources
+                while (processTable[index].pid != id)
+                    index++;
+                processTable[index].resourcesAllocated[abs(rcvbuf.intData) - 1]--;
 
                 //Place user back into queue
                 q0.push_back(id);
+
+                printResources();
             }
 
 
             //Reset id and index for next pass
             id = 0;
+            index = 0;
         }
 
 
@@ -699,12 +714,15 @@ int unblockProcess() {
  * Function to print the available resources and the allocated resources
  */
 void printResources() {
+    int len = 0;                    //Used along with the buffer
+    static char buffer[4600];       //The buffer used to write into
+
     //Print the resources available to user processes
-    fprintf(outputFile, "\nTotal resources available:\n");
+    fprintf(outputFile, "\n---Total resources available---\n\t\t");
     for (int i = 1; i <= 5; i++)
         fprintf(outputFile, "R%d:\t", i);
 
-    fprintf(outputFile, "\n");
+    fprintf(outputFile, "\n\t\t");
 
     for (auto& i : RESOURCES)
         fprintf(outputFile, " %d\t", i);
@@ -712,6 +730,24 @@ void printResources() {
     fprintf(outputFile, "\n");
 
     //Print the resources each of the user processes hold
-    fprintf(outputFile, "\nTotal resources allocated:\n\n");
+    fprintf(outputFile, "\n---Total resources allocated---\n\t\t");
+    for (int i = 1; i <= 5; i++)
+        len += snprintf(buffer + len, sizeof(buffer) - len,"R%d\t", i);
+    len += snprintf(buffer + len, sizeof(buffer) - len, "\n");
+    logLines++;
 
+    for (int i = 0; i < 20; i++) {
+        if (processTable[i].occupied) {
+            len += snprintf(buffer + len, sizeof(buffer) - len, "%4d  ", processTable[i].pid);
+            for (int j = 0; j < 5; j++) {
+                len += snprintf(buffer + len, sizeof(buffer) - len,"   %d", processTable[i].resourcesAllocated[j]);
+            }
+            len += snprintf(buffer + len, sizeof(buffer) - len, "\n");
+        }
+        logLines++;
+    }
+
+    len += snprintf(buffer + len, sizeof(buffer) - len, "\n");
+    if (logLines < 10000)
+        fprintf(outputFile, "%s", buffer);
 }
