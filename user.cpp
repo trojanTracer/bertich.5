@@ -21,7 +21,6 @@ using namespace std;
 int* attachSharedMemory();
 void determineEndingTime(int&, int&);
 int getNewRandomResource(int);
-void printResources();
 
 
 /*
@@ -59,13 +58,13 @@ int main(int argc, char* argv[]) {
 
     //Get a key for our message queue
     if ((key = ftok("msgq.txt", 1)) == -1) {
-        printf("User:... Error in ftok\n");
+        printf("User... Error in ftok\n");
         exit(1);
     }
 
     //Create our message queue
     if ((msqid = msgget(key, PERMS)) == -1) {
-        printf("User:... Error in msgget\n");
+        printf("User... Error in msgget\n");
         exit(1);
     }
 
@@ -136,13 +135,11 @@ int main(int argc, char* argv[]) {
         }
 
 
-        //Debugging function to print user resources held
-        // printResources();
-
-
         //Determine if OSS told user to terminate
-        if (rcvbuf.intData == -1)
+        if (rcvbuf.intData == -1) {
+            printf("User %d received termination command from OSS\n", getpid());
             break;
+        }
 
 
         //Check the clock and determine if its time to terminate
@@ -159,10 +156,11 @@ int main(int argc, char* argv[]) {
         if (randomOption <= REQUEST) {
             //Check if user already holds the maximum of selected resource
             if (resources[randomResource - 1] == 2) {
-                if (getNewRandomResource(randomResource) == -1)
-                    randomResource *= -1;   //Change to release resource
+                int newResource = getNewRandomResource(randomResource);
+                if (newResource == -1)
+                    randomResource *= -1;   //Change to release the resource
                 else
-                    randomResource = getNewRandomResource(randomResource);
+                    randomResource = newResource;;
             }
         } else {
             //Check if user holds any of the selected resource
@@ -240,19 +238,19 @@ int* attachSharedMemory() {
 
     int shm_key = ftok("oss.cpp", 0);
     if (shm_key == -1) {
-        printf("User:... Error in ftok\n");
+        printf("User... Error in ftok\n");
         exit(1);
     }
 
     int shm_id = shmget(shm_key, BUFF_SZ, 0700);
     if (shm_id == -1) {
-        printf("User:... Error in shmget\n");
+        printf("User... Error in shmget\n");
         exit(1);
     }
 
     int* clock = (int*)shmat(shm_id, nullptr, 0);
     if (clock == nullptr) {
-        printf("User:... Error in shmat\n");
+        printf("User... Error in shmat\n");
         exit(1);
     }
 
@@ -301,21 +299,4 @@ int getNewRandomResource(int r) {
     }
 
     return -1;
-}
-
-
-/*
- * Debugging function to print the allocated resources
- */
-void printResources() {
-    //Print the resources allocated to the user process
-    for (int i = 1; i <= 5; i++)
-        printf("R%d:\t", i);
-
-    printf("\n");
-
-    for (auto& i : resources)
-        printf( " %d\t", i);
-
-    printf("\n");
 }
