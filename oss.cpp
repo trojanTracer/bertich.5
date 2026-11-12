@@ -35,6 +35,7 @@ int unblockProcess();
 void printResources();
 void handleDeadlock(int);
 void deadlockDetectionAlgorithm(int, int);
+int selectVictim(int [], int, int);
 void normalizeTime(int&, int&);
 void printToFile(char []);
 int findProcessIndex(int);
@@ -649,7 +650,7 @@ void launchUser(double lifeTime, int seconds, int nanoseconds) {
         const string arg1 = to_string(lifeSeconds);
         const string arg2 = to_string(lifeNanoseconds);
 
-        execlp(arg0.c_str(), arg0.c_str(), arg1.c_str(), arg2.c_str(), (char*)0);
+        execlp(arg0.c_str(), arg0.c_str(), arg1.c_str(), arg2.c_str(), (char*)nullptr);
     }
     else if (userpid > 0) {
         //Attempt to get the parent to yield the cpu
@@ -898,7 +899,7 @@ void deadlockDetectionAlgorithm(int s, int n) {
             continue;
 
         //The process cannot finish in the simulated state
-        len = snprintf(buffer, sizeof(buffer), "\nOSS: Processes ");
+        len = snprintf(buffer, sizeof(buffer), "OSS: Processes ");
         for (auto j : deadLockedProcesses) {
             if (j > 0)
                 len += snprintf(buffer + len, sizeof(buffer) - len, "%d, ", j);
@@ -906,7 +907,7 @@ void deadlockDetectionAlgorithm(int s, int n) {
         len += snprintf(buffer + len, sizeof(buffer) - len, "are deadlocked\n");
         len += snprintf(buffer + len, sizeof(buffer) - len, "OSS: Attempting to resolve deadlock...\n");
         printToFile(buffer);
-        handleDeadlock(tempTable[i].pid);
+        handleDeadlock(selectVictim(deadLockedProcesses, s, n));
 
         //Try granting newly available resources
         unblockProcess();
@@ -922,6 +923,54 @@ void deadlockDetectionAlgorithm(int s, int n) {
 
 
 /*
+ * Function that selects a victim process to terminate by least time spent in the system
+ */
+int selectVictim(int arr[], int s, int n) {
+    // printTable(s, n);
+
+    struct smallPCB {
+        pid_t pid;
+        int startSeconds;
+        int startNano;
+    };
+
+    //Fill in a smaller temporary table with deadlocked processes
+    smallPCB tempTable[20];
+    int count = 0;
+
+    for (int i = 0; i < 20; i++) {
+        if (arr[i] == 0)
+            continue;
+
+        int index = findProcessIndex(arr[i]);
+
+        tempTable[count].pid = arr[i];
+        tempTable[count].startSeconds = processTable[index].startSeconds;
+        tempTable[count].startNano = processTable[index].startNano;
+
+        count++;
+    }
+
+    //Initially assume the first process is the victim
+    smallPCB victimProcess = tempTable[0];
+
+    //Find the youngest deadlocked process
+    for (int i = 1; i < count; i++) {
+        if (tempTable[i].startSeconds > victimProcess.startSeconds ||
+            (tempTable[i].startSeconds == victimProcess.startSeconds &&
+             tempTable[i].startNano > victimProcess.startNano)) {
+
+            victimProcess.pid = tempTable[i].pid;
+            victimProcess.startSeconds = tempTable[i].startSeconds;
+            victimProcess.startNano = tempTable[i].startNano;
+             }
+    }
+
+    return victimProcess.pid;
+}
+
+
+/*
  * Function to handle a deadlock
  */
 void handleDeadlock(int id) {
@@ -931,7 +980,7 @@ void handleDeadlock(int id) {
     sndbuf.mtype = id;
     sndbuf.intData = -1;
 
-    snprintf(buffer, sizeof(buffer), "OSS: Terminating process %d\n", id);
+    snprintf(buffer, sizeof(buffer), "OSS: Terminating the youngest process %d\n", id);
     printToFile(buffer);
 
     if (msgsnd(msqid, &sndbuf, sizeof(msgbuffer) - sizeof(long), 0) == -1) {
