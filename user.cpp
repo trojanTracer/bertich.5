@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <sys/msg.h>
 #include <random>
+#include "resources.h"
 using namespace std;
 
 
@@ -42,7 +43,6 @@ int len;
 int resources[5];
 
 const int REQUEST = 70;
-const int MAXRESOURCE = 2;
 
 
 int main(int argc, char* argv[]) {
@@ -136,21 +136,15 @@ int main(int argc, char* argv[]) {
             exit(1);
         }
 
-        printf("User %ld received %d message from OSS!\n", rcvbuf.mtype, rcvbuf.intData);
-
 
         //Determine if OSS told user to terminate
-        if (rcvbuf.intData == -1) {
-            printf("User %d received termination command from OSS\n", getpid());
+        if (rcvbuf.intData == -1)
             break;
-        }
 
 
         //Check the clock and determine if its time to terminate
-        if (*sec > terminationSecs || *sec == terminationSecs && *nano >= terminationNano) {
-            printf("Termination Time was reached\n");
+        if (*sec > terminationSecs || *sec == terminationSecs && *nano >= terminationNano)
             break;
-        }
 
 
         //Determine request or release resource and pick a random resource
@@ -159,7 +153,7 @@ int main(int argc, char* argv[]) {
         
         if (randomOption <= REQUEST) {
             //Check if user already holds the maximum of selected resource
-            if (resources[randomResource - 1] == MAXRESOURCE) {
+            if (resources[randomResource - 1] == MAXRESOURCES) {
                 int newResource = getNewRandomResource(randomResource);
                 if (newResource == -1)
                     randomResource *= -1;   //Change to release the resource
@@ -181,9 +175,6 @@ int main(int argc, char* argv[]) {
 
         //Send message to back to OSS to either request or release a resource
         sndbuf.intData = randomResource;
-
-        printf("User %d sending %d to OSS\n", getpid(), sndbuf.intData);
-
         if (msgsnd(msqid, &sndbuf, sizeof(msgbuffer) - sizeof(long), 0) == -1) {
             printf("User %d failed to send message to OSS!\n", getpid());
             exit(1);
@@ -223,9 +214,6 @@ int main(int argc, char* argv[]) {
      *  Send final termination message to OSS
      */
     sndbuf.intData = 0;
-
-    printf("User %d sending %d to OSS\n", getpid(), sndbuf.intData);
-
     if (msgsnd(msqid, &sndbuf, sizeof(msgbuffer) - sizeof(long), 0) == -1) {
         printf("User %d failed to send message to OSS!\n", getpid());
         exit(1);
@@ -301,7 +289,7 @@ void determineEndingTime(int& s, int& ns) {
  */
 int getNewRandomResource(int r) {
     for (int i = 0; i < 5; i++) {
-        if (resources[r - 1] == 2) {
+        if (resources[r - 1] == MAXRESOURCES) {
             if (r == 5)
                 r = 1;
             else

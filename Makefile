@@ -1,7 +1,7 @@
 #This is the makefile for project 5
 
 CC	= g++
-CFLAGS  = -g3
+CFLAGS  = -g3 -MMD -MP
 
 TARGET1 = user
 TARGET2 = oss
@@ -24,4 +24,6 @@ oss.o:		oss.cpp
 	$(CC) $(CFLAGS) -c oss.cpp
 
 clean:
-	/bin/rm -f *.o *.txt $(TARGET1) $(TARGET2)
+	/bin/rm -f *.o *.d *.txt $(TARGET1) $(TARGET2)
+
+-include $(OBJS1:.o=.d) $(OBJS2:.o=.d)

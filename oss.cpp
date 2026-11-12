@@ -14,6 +14,7 @@
 #include <sched.h>
 #include <sys/msg.h>
 #include <deque>
+#include "resources.h"
 using namespace std;
 
 
@@ -43,15 +44,15 @@ int findProcessIndex(int);
  *  Define the Process Control Table
  */
 struct PCB {
-    bool occupied; //Boolean whether the spot is taken or not
-    pid_t pid; //Process id number
-    int startSeconds; //Simulated seconds of when the process starts... Estimate
-    int startNano; //Simulated nanoseconds of when the process starts.. Estimate
-    int eventWaitSec; //Simulated seconds until the process becomes unblocked
-    int eventWaitNano; //Simulated nanoseconds until the process becomes unblocked
-    int blocked; //Boolean whether the process is blocked or not
+    bool occupied;          //Boolean whether the spot is taken or not
+    pid_t pid;              //Process id number
+    int startSeconds;       //Simulated seconds of when the process starts... Estimate
+    int startNano;          //Simulated nanoseconds of when the process starts.. Estimate
+    int eventWaitSec;       //Simulated seconds until the process becomes unblocked
+    int eventWaitNano;      //Simulated nanoseconds until the process becomes unblocked
+    int blocked;            //Boolean whether the process is blocked or not
     int resourcesAllocated[5]; //Current resources a process holds
-    int requestedResource; //What resource a process is currently waiting for
+    int requestedResource;  //What resource a process is currently waiting for
 };
 
 
@@ -71,8 +72,8 @@ typedef struct msgbuffer {
 //Change the normal clock increment value here!!
 const int CLOCKINCREMENT = 10e6; //10,000,000 nanoseconds
 const int MAXLINES = 10000;
-const int MAXRESOURCE = 2;
 
+bool verbose = false;   //Whether verbose was set as a command line option or not
 msgbuffer sndbuf;       //Send buffer for OSS
 msgbuffer rcvbuf;       //Receive buffer for OSS
 PCB processTable[20];   //Creates an array of process tables
@@ -86,7 +87,14 @@ int blocked[20];        //Array of blocked queue processes. Holds the PID
 int logLines = 0;       //Hold the number of log lines
 char buffer[1024];
 int runningProcesses = 0; //Current number of processes running
-int RESOURCES[5] = {MAXRESOURCE, MAXRESOURCE, MAXRESOURCE, MAXRESOURCE, MAXRESOURCE};
+int RESOURCES[5] = {MAXRESOURCES, MAXRESOURCES, MAXRESOURCES, MAXRESOURCES, MAXRESOURCES};
+
+//Statistical counters
+int totalRequests = 0;
+int immediateGrants = 0;
+int deadlockChecks = 0;
+int deadlockKills = 0;
+int grantedRequests = 0;
 
 
 int main(int argc, char* argv[]) {
@@ -113,7 +121,7 @@ int main(int argc, char* argv[]) {
         printf("Running oss with default arguments...\n");
     }
 
-    while ((option = getopt(argc, argv, "hn:s:t:i:f:")) != -1) {
+    while ((option = getopt(argc, argv, "hn:s:t:i:f:v")) != -1) {
         switch (option) {
         case 'h':
             help();
@@ -134,6 +142,9 @@ int main(int argc, char* argv[]) {
         case 'f':
             filename = optarg;
             break;
+        case 'v':
+            verbose = true;
+            break;
         default:
             printf("Use option -h for assistance\n");
             return 1;
@@ -149,8 +160,8 @@ int main(int argc, char* argv[]) {
         //Must be ran with a minimum of 1 process. Must not be ran with more than 20 processes.
         proc = 1;
     }
-    if (simul < 1 || simul > 20) {
-        //Must be ran with at least 1 process simultaneously. Must not be ran with more than 20 simultaneously.
+    if (simul < 1 || simul > 18) {
+        //Must be ran with at least 1 process simultaneously. Must not be ran with more than 18 simultaneously.
         simul = 1;
     }
     if (lifeTime <= 0 || lifeTime > 20) {
@@ -322,17 +333,26 @@ int main(int argc, char* argv[]) {
             }
             else if (rcvbuf.intData > 0) {
                 //User is requesting a resource
+                totalRequests++;
 
                 snprintf(buffer, sizeof(buffer), "OSS: User %d is requesting resource %d\n", id, rcvbuf.intData);
                 printToFile(buffer);
 
                 if (RESOURCES[rcvbuf.intData - 1] == 0) {
+                    //Resource is not available
+
                     snprintf(buffer, sizeof(buffer), "OSS: Resource %d not available... Blocking process %d\n",
                              rcvbuf.intData, id);
                     printToFile(buffer);
                     blockProcess(id, *sec, *nano, rcvbuf.intData);
                 }
                 else {
+                    //Resource is available
+                    immediateGrants++;
+                    grantedRequests++;
+                    if (grantedRequests % 20 == 0)
+                        printResources();
+
                     snprintf(buffer, sizeof(buffer), "OSS: User %d is being granted resource %d\n", id, rcvbuf.intData);
                     printToFile(buffer);
 
@@ -419,13 +439,29 @@ int main(int argc, char* argv[]) {
 
 
     /*
-     *  Print final summary
+     *  Print final summary and statistics
      */
     snprintf(buffer, sizeof(buffer), "\nOSS Terminating... \tPID: %d\tPPID: %d\n", getpid(), getppid());
     printToFile(buffer);
     printf("\nOSS Terminating... \tPID: %d\tPPID: %d\n", getpid(), getppid());
     printf("%d user(s) were launched and terminated\n", total);
 
+    double immediatePercentage = 0.0;
+    if (totalRequests > 0)
+        immediatePercentage = static_cast<double>(immediateGrants) / totalRequests * 100.0;
+
+    snprintf(buffer, sizeof(buffer),
+             "\n----- Final Statistics -----\n"
+             "Total resource requests: %d\n"
+             "Immediately granted: %d\n"
+             "Immediate grant percentage: %.2f%%\n"
+             "Deadlock detection runs: %d\n"
+             "Processes terminated for deadlock: %d\n",
+             totalRequests, immediateGrants, immediatePercentage,
+             deadlockChecks, deadlockKills);
+
+    printf("%s", buffer);
+    printToFile(buffer);
 
     /*
      *  End of program
@@ -521,7 +557,8 @@ void help() {
     printf("-s ##\t    -> Specify the number of processes that can be running simultaneously\n");
     printf("-t ##.##    -> Specify how long (in seconds) each user process run for\n");
     printf("-i 00.##    -> Specify the minimum interval between user launches\n");
-    printf("-f   \t    -> Specify the file name to send OSS output\n\n");
+    printf("-f   \t    -> Specify the file name to send OSS output\n");
+    printf("-v   \t    -> Enable verbose resource logging\n\n");
     printf("EXAMPLE USE CASE: \t ./oss -n 5 -s 2 -t 2.5 -i 0.4 -f output.txt\n");
 }
 
@@ -721,6 +758,10 @@ int unblockProcess() {
                          i.pid, i.requestedResource);
                 printToFile(buffer);
 
+                grantedRequests++;
+                if (grantedRequests % 20 == 0)
+                    printResources();
+
                 flag = 1;
                 i.eventWaitSec = 0;
                 i.eventWaitNano = 0;
@@ -787,14 +828,16 @@ void printResources() {
  * Function to run the deadlock detection algorithm
  */
 void deadlockDetectionAlgorithm() {
+    deadlockChecks++;
+
     //Create temporary copies of the resource and process tables
-    int tempresources[5];
+    int tempResources[5];
     PCB tempTable[20];
     bool finished[20] = {false};
     bool progress;
 
     for (int i = 0; i < 5; i++) {
-        tempresources[i] = RESOURCES[i];
+        tempResources[i] = RESOURCES[i];
     }
 
     for (int i = 0; i < 20; i++) {
@@ -820,13 +863,13 @@ void deadlockDetectionAlgorithm() {
                 if (resource < 0 || resource >= 5)
                     continue;
 
-                if (tempresources[resource] == 0)
+                if (tempResources[resource] == 0)
                     continue;
             }
 
             //Process can finish, releasing its allocated resources
             for (int j = 0; j < 5; j++) {
-                tempresources[j] += tempTable[i].resourcesAllocated[j];
+                tempResources[j] += tempTable[i].resourcesAllocated[j];
             }
 
             finished[i] = true;
@@ -861,6 +904,8 @@ void deadlockDetectionAlgorithm() {
  * Function to handle a deadlock
  */
 void handleDeadlock(int id) {
+    deadlockKills++;
+
     //Tell process to terminate
     sndbuf.mtype = id;
     sndbuf.intData = -1;
