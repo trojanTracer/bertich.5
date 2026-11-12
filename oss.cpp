@@ -34,10 +34,11 @@ void blockProcess(int, int, int, int);
 int unblockProcess();
 void printResources();
 void handleDeadlock(int);
-void deadlockDetectionAlgorithm();
+void deadlockDetectionAlgorithm(int, int);
 void normalizeTime(int&, int&);
 void printToFile(char []);
 int findProcessIndex(int);
+void recordGrant();
 
 
 /*
@@ -109,7 +110,7 @@ int main(int argc, char* argv[]) {
      */
     signal(SIGALRM, handler);
     signal(SIGINT, handler);
-    alarm(1);
+    alarm(5);
 
 
     /*
@@ -189,7 +190,8 @@ int main(int argc, char* argv[]) {
     cout << "-s " << simul << endl;
     cout << "-t " << lifeTime << endl;
     cout << "-i " << iter << endl;
-    cout << "-f " << filename.c_str() << endl << endl;
+    cout << "-f " << filename.c_str() << endl;
+    cout << "-v " << (verbose ? "True" : "False") << endl << endl;
 
 
     /*
@@ -294,7 +296,7 @@ int main(int argc, char* argv[]) {
             readyQ.pop_front();
         }
         else
-            deadlockDetectionAlgorithm();
+            deadlockDetectionAlgorithm(*sec, *nano);
 
 
         //There exists a process ready to run
@@ -302,7 +304,7 @@ int main(int argc, char* argv[]) {
             //Send a message to the user process
             sndbuf.mtype = id;
             sndbuf.intData = 0;
-            snprintf(buffer, sizeof(buffer), "OSS: Dispatching process %d at time %d:%d\n", id, *sec, *nano);
+            snprintf(buffer, sizeof(buffer), "\nOSS: Dispatching process %d at time %d:%d\n", id, *sec, *nano);
             printToFile(buffer);
             if (msgsnd(msqid, &sndbuf, sizeof(msgbuffer) - sizeof(long), 0) == -1) {
                 printf("OSS failed to send message to user %d!\n", id);
@@ -315,7 +317,6 @@ int main(int argc, char* argv[]) {
                 printf("OSS failed to receive message from user %d!\n", id);
                 handler(SIGTERM);
             }
-            printf("OSS received %d as a message from user %ld\n\n", rcvbuf.intData, rcvbuf.mtype);
 
 
             //OSS determines what the user sent back
@@ -335,25 +336,24 @@ int main(int argc, char* argv[]) {
                 //User is requesting a resource
                 totalRequests++;
 
-                snprintf(buffer, sizeof(buffer), "OSS: User %d is requesting resource %d\n", id, rcvbuf.intData);
+                snprintf(buffer, sizeof(buffer), "OSS: User %d is requesting resource R%d\n", id, rcvbuf.intData);
                 printToFile(buffer);
 
                 if (RESOURCES[rcvbuf.intData - 1] == 0) {
                     //Resource is not available
 
-                    snprintf(buffer, sizeof(buffer), "OSS: Resource %d not available... Blocking process %d\n",
-                             rcvbuf.intData, id);
-                    printToFile(buffer);
                     blockProcess(id, *sec, *nano, rcvbuf.intData);
+
+                    snprintf(buffer, sizeof(buffer), "OSS: Resource R%d not available... Blocking "
+                        "process %d at time %d:%d\n", rcvbuf.intData, id, *sec, *nano);
+                    printToFile(buffer);
+                    if (verbose)
+                        printQueues();
                 }
                 else {
                     //Resource is available
                     immediateGrants++;
-                    grantedRequests++;
-                    if (grantedRequests % 20 == 0)
-                        printResources();
-
-                    snprintf(buffer, sizeof(buffer), "OSS: User %d is being granted resource %d\n", id, rcvbuf.intData);
+                    snprintf(buffer, sizeof(buffer), "OSS: User %d is being granted resource R%d\n", id, rcvbuf.intData);
                     printToFile(buffer);
 
                     //Update global resources
@@ -366,14 +366,11 @@ int main(int argc, char* argv[]) {
                     //Place user back into queue
                     readyQ.push_back(id);
 
-                    printResources();
+                    recordGrant();
                 }
             }
             else {
                 //User is releasing a resource
-
-                snprintf(buffer, sizeof(buffer), "OSS: User %d is releasing resource %d\n", id, -rcvbuf.intData);
-                printToFile(buffer);
 
                 //Update global resources
                 RESOURCES[abs(rcvbuf.intData) - 1]++;
@@ -385,7 +382,10 @@ int main(int argc, char* argv[]) {
                 //Place user back into queue
                 readyQ.push_back(id);
 
-                printResources();
+                snprintf(buffer, sizeof(buffer), "OSS: User %d is releasing resource R%d\n", id, -rcvbuf.intData);
+                printToFile(buffer);
+                if (verbose)
+                    printResources();
             }
 
 
@@ -413,7 +413,7 @@ int main(int argc, char* argv[]) {
 
         //Run deadlock detection every second of simulated time
          if (*sec >= deadlockDetection) {
-             deadlockDetectionAlgorithm();
+             deadlockDetectionAlgorithm(*sec, *nano);
 
              //Update next time interval
              deadlockDetection++;
@@ -559,7 +559,7 @@ void help() {
     printf("-i 00.##    -> Specify the minimum interval between user launches\n");
     printf("-f   \t    -> Specify the file name to send OSS output\n");
     printf("-v   \t    -> Enable verbose resource logging\n\n");
-    printf("EXAMPLE USE CASE: \t ./oss -n 5 -s 2 -t 2.5 -i 0.4 -f output.txt\n");
+    printf("EXAMPLE USE CASE: \t ./oss -n 5 -s 2 -t 2.5 -i 0.4 -f output.txt [-v]\n");
 }
 
 
@@ -738,8 +738,6 @@ void blockProcess(int id, int s, int n, int r) {
 
     //Put blocked process into the blocked "queue"
     blocked[index] = id;
-
-    printQueues();
 }
 
 
@@ -754,13 +752,9 @@ int unblockProcess() {
     for (auto& i : processTable) {
         if (i.occupied && i.blocked) {
             if (RESOURCES[i.requestedResource - 1] != 0) {
-                snprintf(buffer, sizeof(buffer), "OSS: User %d previously requested %d and is now being granted it\n",
+                snprintf(buffer, sizeof(buffer), "\nOSS: User %d previously requested R%d and is now being granted it\n",
                          i.pid, i.requestedResource);
                 printToFile(buffer);
-
-                grantedRequests++;
-                if (grantedRequests % 20 == 0)
-                    printResources();
 
                 flag = 1;
                 i.eventWaitSec = 0;
@@ -774,6 +768,8 @@ int unblockProcess() {
                 int index = findProcessIndex(i.pid);
                 blocked[index] = 0;
                 readyQ.push_back(i.pid);
+
+                recordGrant();
             }
         }
     }
@@ -819,7 +815,7 @@ void printResources() {
         }
     }
 
-    len += snprintf(multiBuffer + len, sizeof(multiBuffer) - len, "\n");
+    // len += snprintf(multiBuffer + len, sizeof(multiBuffer) - len, "\n");
     printToFile(multiBuffer);
 }
 
@@ -827,7 +823,10 @@ void printResources() {
 /*
  * Function to run the deadlock detection algorithm
  */
-void deadlockDetectionAlgorithm() {
+void deadlockDetectionAlgorithm(int s, int n) {
+    snprintf(buffer, sizeof(buffer), "\nOSS: Running deadlock detection at time %d:%d\n", s, n);
+    printToFile(buffer);
+
     deadlockChecks++;
 
     //Create temporary copies of the resource and process tables
@@ -835,6 +834,8 @@ void deadlockDetectionAlgorithm() {
     PCB tempTable[20];
     bool finished[20] = {false};
     bool progress;
+    int deadLockedProcesses[20] = {};
+    int len;
 
     for (int i = 0; i < 5; i++) {
         tempResources[i] = RESOURCES[i];
@@ -878,6 +879,16 @@ void deadlockDetectionAlgorithm() {
     }
     while (progress);
 
+
+    //Get the list of deadlocked processes
+    for (int i = 0; i < 20; i++) {
+        if (!tempTable[i].occupied || finished[i])
+            continue;
+
+        deadLockedProcesses[i] = tempTable[i].pid;
+    }
+
+
     /*
      * Any remaining unfinished processes are deadlocked. Terminate one victim, attempt to unblock waiting processes,
      * and recursively check the updated system for another deadlock.
@@ -887,16 +898,26 @@ void deadlockDetectionAlgorithm() {
             continue;
 
         //The process cannot finish in the simulated state
+        len = snprintf(buffer, sizeof(buffer), "\nOSS: Processes ");
+        for (auto j : deadLockedProcesses) {
+            if (j > 0)
+                len += snprintf(buffer + len, sizeof(buffer) - len, "%d, ", j);
+        }
+        len += snprintf(buffer + len, sizeof(buffer) - len, "are deadlocked\n");
+        len += snprintf(buffer + len, sizeof(buffer) - len, "OSS: Attempting to resolve deadlock...\n");
+        printToFile(buffer);
         handleDeadlock(tempTable[i].pid);
 
         //Try granting newly available resources
         unblockProcess();
 
         //Reevaluate the updated system
-        deadlockDetectionAlgorithm();
+        deadlockDetectionAlgorithm(s, n);
 
         return;
     }
+
+    fprintf(outputFile,"OSS: No deadlock detected\n");
 }
 
 
@@ -910,7 +931,7 @@ void handleDeadlock(int id) {
     sndbuf.mtype = id;
     sndbuf.intData = -1;
 
-    snprintf(buffer, sizeof(buffer), "OSS has detected a deadlock... Telling %d to terminate\n", id);
+    snprintf(buffer, sizeof(buffer), "OSS: Terminating process %d\n", id);
     printToFile(buffer);
 
     if (msgsnd(msqid, &sndbuf, sizeof(msgbuffer) - sizeof(long), 0) == -1) {
@@ -941,9 +962,6 @@ void handleDeadlock(int id) {
     blocked[index] = 0;
 
     deleteEntry(id);
-
-    printQueues();
-    printResources();
 }
 
 
@@ -986,4 +1004,15 @@ int findProcessIndex(int id) {
     printf("Error: PID %d not found in process table\n", id);
     handler(SIGTERM);
     exit(1);
+}
+
+
+/*
+ * Helper function for printing every 20 requests or every request if verbose is on
+ */
+void recordGrant() {
+    grantedRequests++;
+
+    if (verbose || grantedRequests % 20 == 0)
+        printResources();
 }
