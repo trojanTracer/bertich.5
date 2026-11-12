@@ -68,6 +68,11 @@ typedef struct msgbuffer {
 /*
  *  Global Variables
  */
+//Change the normal clock increment value here!!
+const int CLOCKINCREMENT = 10e6; //10,000,000 nanoseconds
+const int MAXLINES = 10000;
+const int MAXRESOURCE = 2;
+
 msgbuffer sndbuf;       //Send buffer for OSS
 msgbuffer rcvbuf;       //Receive buffer for OSS
 PCB processTable[20];   //Creates an array of process tables
@@ -81,11 +86,7 @@ int blocked[20];        //Array of blocked queue processes. Holds the PID
 int logLines = 0;       //Hold the number of log lines
 char buffer[1024];
 int runningProcesses = 0; //Current number of processes running
-int RESOURCES[5] = {2, 2, 2, 2, 2};
-
-//Change the normal clock increment value here!!
-int const CLOCKINCREMENT = 10e6; //10,000,000 nanoseconds
-int const MAXLINES = 10000;
+int RESOURCES[5] = {MAXRESOURCE, MAXRESOURCE, MAXRESOURCE, MAXRESOURCE, MAXRESOURCE};
 
 
 int main(int argc, char* argv[]) {
@@ -289,6 +290,7 @@ int main(int argc, char* argv[]) {
         if (id != 0) {
             //Send a message to the user process
             sndbuf.mtype = id;
+            sndbuf.intData = 0;
             snprintf(buffer, sizeof(buffer), "OSS: Dispatching process %d at time %d:%d\n", id, *sec, *nano);
             printToFile(buffer);
             if (msgsnd(msqid, &sndbuf, sizeof(msgbuffer) - sizeof(long), 0) == -1) {
@@ -302,7 +304,7 @@ int main(int argc, char* argv[]) {
                 printf("OSS failed to receive message from user %d!\n", id);
                 handler(SIGTERM);
             }
-            printf("OSS received %d as a message from user %d\n\n", rcvbuf.intData, id);
+            printf("OSS received %d as a message from user %ld\n\n", rcvbuf.intData, rcvbuf.mtype);
 
 
             //OSS determines what the user sent back
@@ -868,6 +870,24 @@ void handleDeadlock(int id) {
 
     if (msgsnd(msqid, &sndbuf, sizeof(msgbuffer) - sizeof(long), 0) == -1) {
         printf("OSS failed to send message to user %d!\n", id);
+        handler(SIGTERM);
+    }
+
+    //Wait for the user to acknowledge termination
+    if (msgrcv(msqid, &rcvbuf, sizeof(msgbuffer) - sizeof(long), getpid(), 0) == -1) {
+        printf("OSS failed to receive termination acknowledgment\n");
+        handler(SIGTERM);
+    }
+
+    //Verify the termination acknowledgment
+    if (rcvbuf.intData != 0) {
+        fprintf(stderr, "OSS: Unexpected termination acknowledgment: %d\n", rcvbuf.intData);
+        handler(SIGTERM);
+    }
+
+    //Reap the terminated child
+    if (waitpid(id, nullptr, 0) == -1) {
+        perror("OSS failed to reap terminated child");
         handler(SIGTERM);
     }
 
