@@ -455,7 +455,7 @@ int main(int argc, char* argv[]) {
         immediatePercentage = static_cast<double>(immediateGrants) / totalRequests * 100.0;
 
     snprintf(buffer, sizeof(buffer),
-             "\n----- Final Statistics -----\n"
+             "\n---------- Final Statistics ----------\n"
              "Total resource requests: %d\n"
              "Immediately granted: %d\n"
              "Immediate grant percentage: %.2f%%\n"
@@ -495,15 +495,15 @@ void printTable(int s, int ns) {
                    "SysClockNano: %03d,%03d,%03d\n",
                    getpid(), s, ns / 1000000, ns / 1000 % 1000, ns % 1000);
 
-    len += snprintf(multiBuffer + len, sizeof(multiBuffer) - len, "-----Process Table-----\n"
-                    "%1s    %-7s    %-11s    %-12s    %-15s    %-15s    %-15s    %-7s    %-7s\n",
+    len += snprintf(multiBuffer + len, sizeof(multiBuffer) - len, "---------- Process Table ----------\n"
+                    "%-2s    %-7s    %-11s    %-12s    %-15s    %-15s    %-15s    %-7s    %-7s\n",
                     "#", "PID", "StartS(est)", "StartN(est)", "EventWaitS(est)",
                     "EventWaitN(est)", "Resources Held", "Blocked", "Request");
 
     for (int i = 0; i < 20; i++) {
         if (processTable[i].occupied) {
             len += snprintf(multiBuffer + len, sizeof(multiBuffer) - len,
-                            "%1d    %-7d    %-11d    %-12d    %-15d    %-15d    ",
+                            "%-2d    %-7d    %-11d    %-12d    %-15d    %-15d    ",
                             i, processTable[i].pid, processTable[i].startSeconds, processTable[i].startNano,
                             processTable[i].eventWaitSec, processTable[i].eventWaitNano);
 
@@ -793,7 +793,7 @@ void printResources() {
     static char multiBuffer[4600];
 
     // Print the resources available to user processes
-    len = snprintf(multiBuffer, sizeof(multiBuffer),"\n---Total resources available---\n%7s", "");
+    len = snprintf(multiBuffer, sizeof(multiBuffer),"\n---------- Total resources available ----------\n%7s", "");
 
     for (int i = 1; i <= 5; i++)
         len += snprintf(multiBuffer + len, sizeof(multiBuffer) - len,"%8s%d", "R", i);
@@ -808,7 +808,7 @@ void printResources() {
     printToFile(multiBuffer);
 
     // Print the resources allocated to each user process
-    len = snprintf(multiBuffer, sizeof(multiBuffer),"\n---Total resources allocated---\n%7s", "PID");
+    len = snprintf(multiBuffer, sizeof(multiBuffer),"\n---------- Total resources allocated ----------\n%7s", "PID");
 
     for (int i = 1; i <= 5; i++)
         len += snprintf(multiBuffer + len, sizeof(multiBuffer) - len,"%8s%d", "R", i);
