@@ -787,43 +787,48 @@ int unblockProcess() {
 /*
  * Function to print the available resources and the allocated resources
  */
+
 void printResources() {
-    int len = 0; //Used along with the buffer
-    static char multiBuffer[4600]; //The buffer used to write into
+    int len = 0;
+    static char multiBuffer[4600];
 
-    //Print the resources available to user processes
-    len = snprintf(multiBuffer, sizeof(multiBuffer), "\n---Total resources available---\n\t\t");
+    // Print the resources available to user processes
+    len = snprintf(multiBuffer, sizeof(multiBuffer),"\n---Total resources available---\n%7s", "");
+
     for (int i = 1; i <= 5; i++)
-        len += snprintf(multiBuffer + len, sizeof(multiBuffer) - len, " R%d ", i);
+        len += snprintf(multiBuffer + len, sizeof(multiBuffer) - len,"%8s%d", "R", i);
 
-    len += snprintf(multiBuffer + len, sizeof(multiBuffer) - len, "\n\t\t");
+    len += snprintf(multiBuffer + len, sizeof(multiBuffer) - len,"\n%8s", "");
 
     for (auto& i : RESOURCES)
-        len += snprintf(multiBuffer + len, sizeof(multiBuffer) - len, "  %d\t", i);
+        len += snprintf(multiBuffer + len, sizeof(multiBuffer) - len,"%8d%s", i, " ");
 
     len += snprintf(multiBuffer + len, sizeof(multiBuffer) - len, "\n");
 
     printToFile(multiBuffer);
 
-    //Print the resources each of the user processes hold
-    len = snprintf(multiBuffer, sizeof(multiBuffer), "\n---Total resources allocated---\n\t\t");
+    // Print the resources allocated to each user process
+    len = snprintf(multiBuffer, sizeof(multiBuffer),"\n---Total resources allocated---\n%7s", "PID");
+
     for (int i = 1; i <= 5; i++)
-        len += snprintf(multiBuffer + len, sizeof(multiBuffer) - len, " R%d\t", i);
+        len += snprintf(multiBuffer + len, sizeof(multiBuffer) - len,"%8s%d", "R", i);
+
     len += snprintf(multiBuffer + len, sizeof(multiBuffer) - len, "\n");
 
     for (auto& i : processTable) {
         if (i.occupied) {
-            len += snprintf(multiBuffer + len, sizeof(multiBuffer) - len, "%4d  ", i.pid);
-            for (int j : i.resourcesAllocated) {
-                len += snprintf(multiBuffer + len, sizeof(multiBuffer) - len, "   %d", j);
-            }
+            len += snprintf(multiBuffer + len, sizeof(multiBuffer) - len,"%8d", i.pid);
+
+            for (int j : i.resourcesAllocated)
+                len += snprintf(multiBuffer + len, sizeof(multiBuffer) - len,"%8d%s", j, " ");
+
             len += snprintf(multiBuffer + len, sizeof(multiBuffer) - len, "\n");
         }
     }
 
-    // len += snprintf(multiBuffer + len, sizeof(multiBuffer) - len, "\n");
     printToFile(multiBuffer);
 }
+
 
 
 /*
