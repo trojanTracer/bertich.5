@@ -25,7 +25,7 @@ void help();
 int* createSharedMemory();
 double incrementClock(int&, int&);
 void deleteEntry(int);
-void launchUser(double, int, int);
+void launchUser(double, int, int, int, int);
 void fillTable(pid_t, int, int);
 void printTable(int, int);
 void handler(int);
@@ -235,7 +235,7 @@ int main(int argc, char* argv[]) {
 
     //Launch the first user and fill and print PCB
     incrementClock(*sec, *nano);
-    launchUser(lifeTime, *sec, *nano);
+    launchUser(lifeTime, *sec, *nano, nextLaunchS, nextLaunchN);
     runningProcesses++;
     total++;
 
@@ -244,14 +244,15 @@ int main(int argc, char* argv[]) {
         incrementClock(*sec, *nano);
 
         if (*sec > nextLaunchS || *sec == nextLaunchS && *nano >= nextLaunchN) {
-            incrementClock(*sec, *nano);
-            launchUser(lifeTime, *sec, *nano);
-            runningProcesses++;
-            total++;
-
             //Update next launch window
             nextLaunchN += ITERATION;
             normalizeTime(nextLaunchS, nextLaunchN);
+
+            incrementClock(*sec, *nano);
+            launchUser(lifeTime, *sec, *nano, nextLaunchS, nextLaunchN);
+            runningProcesses++;
+            total++;
+
         }
     }
 
@@ -272,13 +273,15 @@ int main(int argc, char* argv[]) {
         if (runningProcesses < simul && total < proc) {
             if (*sec > nextLaunchS || *sec == nextLaunchS && *nano >= nextLaunchN) {
                 incrementClock(*sec, *nano);
-                launchUser(lifeTime, *sec, *nano);
-                runningProcesses++;
-                total++;
 
                 //Update next launch window
                 nextLaunchN += ITERATION;
                 normalizeTime(nextLaunchS, nextLaunchN);
+
+                launchUser(lifeTime, *sec, *nano, nextLaunchS, nextLaunchN);
+                runningProcesses++;
+                total++;
+
             }
         }
 
@@ -636,7 +639,7 @@ void deleteEntry(int id) {
 /*
  *  Function to launch a user process
  */
-void launchUser(double lifeTime, int seconds, int nanoseconds) {
+void launchUser(double lifeTime, int seconds, int nanoseconds, int nextS, int nextN) {
     int len = 0; //Used along with buffer
 
     int lifeSeconds = static_cast<int>(lifeTime);
@@ -666,6 +669,8 @@ void launchUser(double lifeTime, int seconds, int nanoseconds) {
                    userpid, seconds, nanoseconds);
     len += snprintf(buffer + len, sizeof(buffer) - len, "OSS: OSS spent %dns launching a new process\n",
                     CLOCKINCREMENT);
+    len += snprintf(buffer + len, sizeof(buffer) - len, "OSS: Next launch time is %d:%d\n",
+                    nextS, nextN);
     printToFile(buffer);
     readyQ.push_back(userpid);
 
