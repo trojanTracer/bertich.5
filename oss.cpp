@@ -496,14 +496,14 @@ void printTable(int s, int ns) {
                    getpid(), s, ns / 1000000, ns / 1000 % 1000, ns % 1000);
 
     len += snprintf(multiBuffer + len, sizeof(multiBuffer) - len, "-----Process Table-----\n"
-                    "%1s    %-5s    %-11s    %-12s    %-15s    %-15s    %-15s    %-7s    %-7s\n",
+                    "%1s    %-7s    %-11s    %-12s    %-15s    %-15s    %-15s    %-7s    %-7s\n",
                     "#", "PID", "StartS(est)", "StartN(est)", "EventWaitS(est)",
                     "EventWaitN(est)", "Resources Held", "Blocked", "Request");
 
     for (int i = 0; i < 20; i++) {
         if (processTable[i].occupied) {
             len += snprintf(multiBuffer + len, sizeof(multiBuffer) - len,
-                            "%1d    %-5d    %-11d    %-12d    %-15d    %-15d    ",
+                            "%1d    %-7d    %-11d    %-12d    %-15d    %-15d    ",
                             i, processTable[i].pid, processTable[i].startSeconds, processTable[i].startNano,
                             processTable[i].eventWaitSec, processTable[i].eventWaitNano);
 
