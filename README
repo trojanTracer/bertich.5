@@ -72,3 +72,9 @@ Deadlock Recovery Mechanism
     least amount of work. The function creates a temporary table containing the deadlocked processes PID and their
     simulated start times. It then compares these timestamps to identify the process that entered the system most
     recently.
+
+
+Project Purpose:
+The purpose of this project is to simulate resource management within an operating system through the implementation of dynamic resource allocation, resource contention handling, and deadlock detection. Building upon the process management and interprocess communication mechanisms established in previous projects, the operating system simulator manages a finite pool of resources that concurrent processes can request, acquire, and release throughout their execution.
+
+Additionally, the project demonstrates blocked process management, resource availability tracking, and deadlock recovery through selective process termination and resource reclamation. A deadlock detection algorithm periodically evaluates resource allocations and outstanding requests to identify deadlocked processes and restore normal system operation. Detailed system logging and performance statistics are incorporated to evaluate resource allocation efficiency, deadlock frequency, and recovery operations.
