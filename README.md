@@ -541,4 +541,310 @@ Compile the project by executing the following command from the project director
 make
 ```
 
-The
+The Makefile generates the following executables:
+
+- `oss` – Central operating system simulator and resource manager.
+- `user` – Child process executable.
+
+To remove generated executables and object files:
+
+```bash
+make clean
+```
+
+### Automatic Dependency Tracking
+
+The Makefile incorporates compiler-generated dependency files to track relationships between source files and included header files.
+
+This ensures that modifications to shared definitions, particularly those contained in `resources.h`, trigger recompilation of the affected source files.
+
+Automatic dependency tracking reduces the possibility of inconsistent executable builds resulting from outdated shared resource definitions.
+
+## Execution
+
+### Command-Line Syntax
+
+```bash
+./oss [-h] [-n proc] [-s simul] [-t timelimit] [-i interval] [-f logfile] [-v]
+```
+
+### Command-Line Arguments
+
+| Argument | Description |
+|---|---|
+| `-h` | Displays the help message |
+| `-n` | Total number of child processes to launch |
+| `-s` | Maximum number of simultaneously active child processes |
+| `-t` | Maximum simulated execution lifetime for child processes, in seconds |
+| `-i` | Minimum simulated time between process launches, in seconds |
+| `-f` | Specifies the system log file |
+| `-v` | Enables verbose resource management logging |
+
+### Example Execution – Standard Mode
+
+```bash
+./oss -n 3 -s 2 -t 4.3 -i 0.6 -f log.txt
+```
+
+This configuration instructs OSS to:
+
+- Launch a total of three child processes.
+- Allow no more than two child processes to remain active simultaneously.
+- Use a maximum simulated execution lifetime of 4.3 seconds.
+- Enforce a minimum simulated interval of 0.6 seconds between process launches.
+- Dynamically manage resource requests and releases.
+- Periodically execute the deadlock detection algorithm.
+- Perform deadlock recovery when necessary.
+- Record system activity in `log.txt`.
+- Report resource management statistics upon completion.
+
+### Example Execution – Verbose Mode
+
+```bash
+./oss -n 3 -s 2 -t 4.3 -i 0.6 -f log.txt -v
+```
+
+This configuration enables additional resource allocation, release, blocking, and resource table logging.
+
+## Project Challenges and Solutions
+
+### Deadlock Detection and System State Preservation
+
+**Challenge**
+
+One of the most significant implementation challenges involved developing a deadlock detection algorithm capable of distinguishing between processes that were temporarily blocked and processes that were unable to complete due to deadlock.
+
+The algorithm needed to evaluate available resources, outstanding requests, and existing allocations while simulating hypothetical process completion.
+
+However, these hypothetical calculations could not be allowed to modify the actual resource management state.
+
+**Root Cause**
+
+The initial implementation assumed that passing arrays to a function would create independent copies of their contents.
+
+In C++, ordinary array parameters generally decay into pointers to their underlying elements. Consequently, modifications performed through these parameters affected the original arrays.
+
+This introduced the possibility of corrupting actual resource availability and allocation information during deadlock detection.
+
+**Solution**
+
+Separate temporary arrays were introduced to perform the hypothetical resource allocation and reclamation calculations.
+
+The deadlock detection algorithm was revised to operate on these temporary data structures rather than modifying the actual system resource state.
+
+This preserved the integrity of resource management information while allowing the algorithm to evaluate whether processes could eventually complete.
+
+The experience reinforced the importance of understanding array parameter semantics, data ownership, and isolation between hypothetical calculations and actual system state.
+
+### Process Synchronization and Message Queue Communication
+
+**Challenge**
+
+During testing, the simulator occasionally exhibited unexpected behavior following the termination of a deadlocked process.
+
+The issue was intermittent, making it difficult to reproduce consistently through individual manual executions.
+
+**Root Cause**
+
+OSS could continue execution before the selected process had finished handling its termination instruction.
+
+This created a synchronization issue in which outstanding messages could remain in the message queue and interfere with subsequent communication.
+
+The simulated process table could also become inconsistent with the actual lifecycle of the terminated process.
+
+**Solution**
+
+The deadlock recovery procedure was modified to require explicit synchronization between OSS and the selected process.
+
+OSS now waits for the process to acknowledge its termination instruction and uses `waitpid()` to confirm that the process has exited before completing resource reclamation and process table cleanup.
+
+This ensures that termination-related communication is completed before OSS proceeds with subsequent resource management operations.
+
+Following this correction, the simulator successfully completed 100 consecutive stress tests without encountering the previously observed synchronization issue.
+
+### Resource Allocation and Process Blocking
+
+**Challenge**
+
+Resource allocation required maintaining consistency between resource availability, individual process allocations, outstanding requests, and process states.
+
+Processes requesting unavailable resources needed to remain blocked without continuing to generate additional resource requests.
+
+Additionally, processes needed to resume execution correctly when their outstanding requests could be satisfied.
+
+**Solution**
+
+Resource allocation and process state management were integrated through dedicated ready and blocked queues.
+
+When a resource request cannot be satisfied, the process is marked as blocked and its outstanding request is recorded.
+
+When resources become available, OSS reevaluates blocked processes, grants eligible outstanding requests, updates their allocation information, and returns them to the ready queue.
+
+This approach maintains consistency between process execution eligibility and resource availability.
+
+### Deadlock Recovery Victim Selection
+
+**Challenge**
+
+The initial deadlock recovery mechanism terminated the first deadlocked process encountered in the process table.
+
+This approach did not consider process age or the potential amount of computation lost through termination.
+
+**Solution**
+
+A youngest-process victim selection algorithm was introduced.
+
+The algorithm compares the simulated start times of deadlocked processes and selects the most recently created process for termination.
+
+This provides a consistent recovery policy intended to reduce potentially wasted computation while preserving longer-running processes.
+
+Following each termination, the system is reevaluated to determine whether additional recovery operations are necessary.
+
+### Shared Header Dependency Management
+
+**Challenge**
+
+Modifications to the shared `resources.h` header file did not consistently trigger recompilation of both executables.
+
+This created the possibility of OSS and its child processes operating with inconsistent resource definitions.
+
+**Root Cause**
+
+The original Makefile did not adequately track dependencies between source files and included header files.
+
+**Solution**
+
+Compiler-generated dependency files were incorporated into the Makefile.
+
+This allows the build system to automatically identify affected source files and recompile them when shared header definitions change.
+
+The revised build configuration improves compilation reliability and maintains consistency between executable components.
+
+## Testing and Validation
+
+### Automated Stress Testing
+
+Automated Bash testing was utilized to repeatedly execute the simulator and identify intermittent resource management and synchronization failures.
+
+The testing process provides the following functionality:
+
+- Repeated execution of the operating system simulator.
+- Tracking of successful executions.
+- Tracking of failed executions.
+- Identification of intermittent communication failures.
+- Validation of deadlock detection and recovery behavior.
+- Regression testing following implementation changes.
+
+Automated testing was particularly valuable when investigating the intermittent synchronization issue associated with deadlocked process termination.
+
+### Stress Testing Results
+
+Following the implementation of synchronized process termination and acknowledgment handling, the simulator successfully completed 100 consecutive stress tests.
+
+| Metric | Result |
+|---|---:|
+| Total Test Executions | 100 |
+| Successful Executions | 100 |
+| Failed Executions | 0 |
+| Observed Success Rate | 100% |
+
+These results demonstrate successful execution under the tested configuration and provide evidence that the previously observed termination synchronization issue was resolved.
+
+### Functional Validation
+
+Additional areas of functional validation include:
+
+- Correct parsing of command-line arguments.
+- Successful shared memory and message queue initialization.
+- Enforcement of concurrent process limits.
+- Correct resource initialization.
+- Resource request and release operations.
+- Immediate resource allocation.
+- Resource availability tracking.
+- Per-process resource allocation tracking.
+- Blocking processes when resources are unavailable.
+- Granting outstanding resource requests.
+- Correct blocked process recovery.
+- Resource reclamation following normal termination.
+- Accurate deadlock detection.
+- Preservation of actual system state during deadlock detection.
+- Youngest-process victim selection.
+- Synchronized forced termination.
+- Iterative deadlock recovery.
+- Resource allocation statistics.
+- Standard and verbose logging.
+- Log file output restrictions.
+- Automatic header dependency tracking.
+- Signal-based termination.
+- IPC resource cleanup.
+
+### IPC Resource Inspection
+
+Linux provides utilities for inspecting and managing System V IPC resources.
+
+To inspect existing shared memory segments:
+
+```bash
+ipcs -m
+```
+
+To inspect existing message queues:
+
+```bash
+ipcs -q
+```
+
+To manually remove a shared memory segment if necessary:
+
+```bash
+ipcrm -m <shmid>
+```
+
+To manually remove a message queue if necessary:
+
+```bash
+ipcrm -q <msqid>
+```
+
+These utilities are particularly useful when investigating abnormal termination or residual IPC resource allocations.
+
+## Generative AI Disclosure
+
+**Generative AI Used:** ChatGPT
+
+Generative AI was utilized during the original development of this project as a troubleshooting and technical reference resource.
+
+### Prompts and Assistance
+
+| Prompt | Assistance Provided |
+|---|---|
+| Why does my program occasionally fail after terminating a deadlocked process? | Assisted in investigating an intermittent synchronization issue involving outstanding message queue communication and process termination |
+| How do I make my Makefile recompile both programs when a shared header changes? | Explained how compiler-generated dependency files could be incorporated into the Makefile |
+
+### Summary
+
+ChatGPT was initially consulted after the simulator exhibited intermittent execution failures following the termination of deadlocked processes.
+
+Through debugging discussions, the issue was traced to OSS continuing execution before the selected process had completed its termination procedure.
+
+The implementation was revised to require a termination acknowledgment from the child process and confirmation of process exit through `waitpid()` before completing resource reclamation and process table cleanup.
+
+Following these changes, the simulator successfully completed 100 consecutive stress tests without encountering the previously observed synchronization issue.
+
+Additional assistance involved resolving a Makefile dependency management issue associated with the shared `resources.h` header file.
+
+Compiler-generated dependency files were incorporated into the build system to ensure that changes to shared header definitions triggered recompilation of affected source files.
+
+Generative AI assistance was primarily used to investigate specific technical problems and improve implementation reliability.
+
+## Academic Context
+
+This project was developed as part of CMP SCI 4760 – Operating Systems.
+
+It is the fifth project in a progressive series of operating system implementations designed to establish practical experience with Linux system calls, process management, interprocess communication, scheduling, resource management, and memory management.
+
+Building upon the process coordination and scheduling infrastructure introduced in previous projects, this implementation introduces dynamic resource allocation, resource contention, deadlock detection, and selective process termination.
+
+The project provides practical experience with resource allocation algorithms, process synchronization, deadlock recovery policies, automated stress testing, and system reliability.
+
+These concepts further establish the foundation for implementing more advanced operating system resource and memory management mechanisms.
